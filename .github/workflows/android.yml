@@ -51,14 +51,21 @@ jobs:
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4
 
       - name: Build and test
-        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
+        run: ./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug assembleRelease
 
-      - name: Verify APK has zero permissions
-        run: ./scripts/verify-apk.sh app/build/outputs/apk/debug/*.apk
+      - name: Verify APKs have zero permissions
+        run: ./scripts/verify-apk.sh app/build/outputs/apk/debug/*.apk app/build/outputs/apk/release/*.apk
 
       - name: Upload debug APKs
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: rarmob-debug-apks
           path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+
+      - name: Upload unsigned release APKs
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: rarmob-release-unsigned-apks
+          path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error
