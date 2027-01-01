@@ -17,6 +17,7 @@ class SafDestination(
     context: Context,
     private val treeUri: Uri,
     private val rawOutputName: String?,
+    private val selectedPaths: Set<String>?,
     private val cancelProbe: () -> Boolean
 ) : ExtractCallback {
 
@@ -64,6 +65,10 @@ class SafDestination(
     override fun isCancelled(): Boolean = cancelProbe()
 
     override fun makeDirectory(pathHex: String): Boolean {
+        if (selectedPaths != null && selectedPaths.isNotEmpty()) {
+            // Only selected files are extracted; parent folders are created lazily.
+            return false
+        }
         val raw = ArchiveLineParser.decodeHex(pathHex)
         val normalized = raw?.let { PathSanitizer.sanitize(it) }
         if (normalized == null) {
@@ -85,6 +90,10 @@ class SafDestination(
             rawOutputName
         } else {
             normalizedRaw
+        }
+        if (selectedPaths != null && selectedPaths.isNotEmpty() &&
+            normalized !in selectedPaths) {
+            return -1
         }
 
         val segments = normalized.split('/')

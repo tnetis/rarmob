@@ -1,20 +1,27 @@
 package app.rarmob
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.content.Intent
+import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.DocumentsContract
+import android.text.InputType
 import android.view.View
-import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.ImageButton
+import android.widget.LinearLayout
 import android.widget.ListView
+import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
+import android.widget.Toast
+import app.rarmob.extract.ArchiveFormat
 import app.rarmob.extract.ArchiveInspection
 import app.rarmob.extract.ArchiveListing
 import app.rarmob.extract.ArchiveReader
@@ -25,6 +32,7 @@ import app.rarmob.ui.EntryAdapter
 import app.rarmob.util.FormatUtils
 import app.rarmob.util.PasswordEncoding
 import app.rarmob.util.UriUtils
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -32,16 +40,18 @@ import java.util.concurrent.atomic.AtomicBoolean
 class MainActivity : Activity() {
 
     private lateinit var btnBack: ImageButton
-    private lateinit var btnChooseDestination: Button
-    private lateinit var btnReload: Button
-    private lateinit var btnExtract: Button
-    private lateinit var btnCancel: Button
-    private lateinit var tvArchive: TextView
-    private lateinit var tvDestination: TextView
-    private lateinit var tvStatus: TextView
-    private lateinit var etPassword: EditText
+    private lateinit var btnChooseDestination: ImageButton
+    private lateinit var btnExtract: ImageButton
+    private lateinit var btnReload: ImageButton
+    private lateinit var btnOverflow: ImageButton
+    private lateinit var archiveHeader: LinearLayout
+    private lateinit var tvArchiveName: TextView
+    private lateinit var tvArchiveDest: TextView
+    private lateinit var tvArchiveFormat: TextView
+    private lateinit var tvArchiveSize: TextView
     private lateinit var progress: ProgressBar
     private lateinit var lvEntries: ListView
+    private lateinit var tvBottom: TextView
     private lateinit var adapter: EntryAdapter
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor()
@@ -50,8 +60,11 @@ class MainActivity : Activity() {
 
     private var archiveUri: Uri? = null
     private var treeUri: Uri? = null
+    private var archiveName: String? = null
     private var currentListing: ArchiveListing? = null
     private var rawOutputName: String? = null
+    private var inspectUsedPassword = false
+    private var pendingExtractAfterDestination = false
     private var extracting = false
     private var lastProgressPost = 0L
 
@@ -61,24 +74,43 @@ class MainActivity : Activity() {
 
         btnBack = findViewById(R.id.btnBack)
         btnChooseDestination = findViewById(R.id.btnChooseDestination)
-        btnReload = findViewById(R.id.btnReload)
         btnExtract = findViewById(R.id.btnExtract)
-        btnCancel = findViewById(R.id.btnCancel)
-        tvArchive = findViewById(R.id.tvArchive)
-        tvDestination = findViewById(R.id.tvDestination)
-        tvStatus = findViewById(R.id.tvStatus)
-        etPassword = findViewById(R.id.etPassword)
+        btnReload = findViewById(R.id.btnReload)
+        btnOverflow = findViewById(R.id.btnOverflow)
+        archiveHeader = findViewById(R.id.archiveHeader)
+        tvArchiveName = findViewById(R.id.tvArchiveName)
+        tvArchiveDest = findViewById(R.id.tvArchiveDest)
+        tvArchiveFormat = findViewById(R.id.tvArchiveFormat)
+        tvArchiveSize = findViewById(R.id.tvArchiveSize)
         progress = findViewById(R.id.progress)
         lvEntries = findViewById(R.id.lvEntries)
+        tvBottom = findViewById(R.id.tvBottom)
 
         adapter = EntryAdapter(this)
         lvEntries.adapter = adapter
+        lvEntries.setOnItemClickListener { _, _, position, _ ->
+            if (!extracting) adapter.toggleSelection(position)
+        }
+        adapter.setOnSelectionChanged {
+            if (!extracting) updateBottomBar()
+        }
 
-        btnBack.setOnClickListener { finish() }
-        btnChooseDestination.setOnClickListener { pickDestination() }
-        btnReload.setOnClickListener { reloadArchive() }
-        btnExtract.setOnClickListener { startExtraction() }
-        btnCancel.setOnClickListener { requestCancel() }
+        btnBack.setOnClickListener { handleBack() }
+        btnChooseDestination.setOnClickListener {
+            if (!extracting) {
+                pendingExtractAfterDestination = false
+                pickDestination()
+            }
+        }
+        btnExtract.setOnClickListener { onExtractClicked() }
+        btnReload.setOnClickListener { if (!extracting) reloadOrRetry() }
+        btnOverflow.setOnClickListener { showOverflow(it) }
+        archiveHeader.setOnClickListener {
+            if (!extracting) {
+                pendingExtractAfterDestination = false
+                pickDestination()
+            }
+        }
 
         savedInstanceState?.getString(STATE_DESTINATION)?.let {
             treeUri = Uri.parse(it)
@@ -97,9 +129,9 @@ class MainActivity : Activity() {
             }
             inspectArchive(incoming, null)
         } else {
-            tvArchive.text = getString(R.string.no_archive_selected)
+            updateHeader(null)
+            tvBottom.text = getString(R.string.no_archive_selected)
         }
-
         updateButtons()
     }
 
@@ -116,13 +148,28 @@ class MainActivity : Activity() {
         super.onDestroy()
     }
 
+    @Deprecated("Uses the platform back button API to keep the app AndroidX-free.")
+    override fun onBackPressed() {
+        handleBack()
+    }
+
+    private fun handleBack() {
+        if (extracting) {
+            requestCancel()
+        } else {
+            finish()
+        }
+    }
+
     @Deprecated("Uses the platform activity result API to keep the app AndroidX-free.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (resultCode != RESULT_OK) return
-        if (requestCode == REQUEST_DESTINATION) {
-            handleDestinationPicked(data)
+        if (requestCode != REQUEST_DESTINATION) return
+        if (resultCode != RESULT_OK) {
+            pendingExtractAfterDestination = false
+            return
         }
+        handleDestinationPicked(data)
     }
 
     private fun pickDestination() {
@@ -148,12 +195,16 @@ class MainActivity : Activity() {
         treeUri = uri
         updateDestinationLabel()
         updateButtons()
+        if (pendingExtractAfterDestination) {
+            pendingExtractAfterDestination = false
+            onExtractClicked()
+        }
     }
 
     private fun updateDestinationLabel() {
         val uri = treeUri
         if (uri == null) {
-            tvDestination.text = getString(R.string.no_destination_selected)
+            tvArchiveDest.text = getString(R.string.choose_destination)
             return
         }
         val rootId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
@@ -165,34 +216,62 @@ class MainActivity : Activity() {
         val name = UriUtils.displayName(this, rootUri)
             ?: uri.lastPathSegment
             ?: getString(R.string.destination_selected)
-        tvDestination.text = getString(R.string.destination_ready, name)
+        tvArchiveDest.text = getString(R.string.destination_ready, name)
     }
 
-    private fun reloadArchive() {
+    private fun reloadOrRetry() {
         val uri = archiveUri ?: return
-        val passwordBytes = takePasswordFromField()
-        currentListing = null
-        rawOutputName = null
-        adapter.submit(emptyList())
-        updateButtons()
-        inspectArchive(uri.toString(), passwordBytes)
+        if (currentListing == null) {
+            showPasswordDialog(R.string.password_required, R.string.retry) { bytes ->
+                inspectArchive(uri.toString(), bytes)
+            }
+        } else {
+            inspectArchive(uri.toString(), null)
+        }
     }
 
-    private fun takePasswordFromField(): ByteArray? {
-        val editable = etPassword.text
-        val chars = CharArray(editable.length) { index -> editable[index] }
-        etPassword.setText("")
-        return if (chars.isEmpty()) {
-            chars.fill('\u0000')
-            null
-        } else {
-            PasswordEncoding.toUtf8AndWipe(chars)
+    private fun showPasswordDialog(
+        titleRes: Int,
+        positiveRes: Int,
+        onPassword: (ByteArray?) -> Unit
+    ) {
+        val input = EditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+            hint = getString(R.string.password_hint)
+            importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO
+            setSingleLine(true)
+            setTextColor(getColor(R.color.text_primary))
+            setHintTextColor(getColor(R.color.text_secondary))
+            backgroundTintList = ColorStateList.valueOf(getColor(R.color.accent))
         }
+        val container = FrameLayout(this).apply {
+            setPadding(dp(24), dp(8), dp(24), 0)
+            addView(input)
+        }
+        AlertDialog.Builder(this)
+            .setTitle(titleRes)
+            .setView(container)
+            .setPositiveButton(positiveRes) { _, _ ->
+                val editable = input.text
+                val chars = CharArray(editable.length) { index -> editable[index] }
+                input.setText("")
+                val bytes = if (chars.isEmpty()) {
+                    chars.fill('\u0000')
+                    null
+                } else {
+                    PasswordEncoding.toUtf8AndWipe(chars)
+                }
+                onPassword(bytes)
+            }
+            .setNegativeButton(android.R.string.cancel) { _, _ -> input.setText("") }
+            .show()
     }
 
     private fun inspectArchive(uriString: String, passwordBytes: ByteArray?) {
         val uri = Uri.parse(uriString)
-        tvStatus.text = getString(R.string.loading_archive)
+        val usedPassword = passwordBytes != null && passwordBytes.isNotEmpty()
+        tvBottom.text = getString(R.string.loading_archive)
+        updateButtons()
         executor.execute {
             var inspection: ArchiveInspection? = null
             var errorMessage: String? = null
@@ -209,20 +288,27 @@ class MainActivity : Activity() {
                     ?: uri.lastPathSegment
                     ?: getString(R.string.app_name)
                 val result = inspection
+                archiveUri = uri
                 if (result == null) {
                     currentListing = null
                     rawOutputName = null
+                    archiveName = name
                     adapter.submit(emptyList())
-                    tvArchive.text = getString(R.string.no_archive_selected)
-                    tvStatus.text = getString(
-                        R.string.inspect_failed,
-                        errorMessage ?: "unknown error"
-                    ) + "\n" + getString(R.string.password_retry_hint)
+                    updateHeader(null)
+                    val message = errorMessage ?: "unknown error"
+                    val failureText = getString(R.string.inspect_failed, message)
+                    tvBottom.text = failureText
                     updateButtons()
+                    if (isPasswordError(message)) {
+                        showPasswordDialog(R.string.password_required, R.string.retry) { bytes ->
+                            inspectArchive(uri.toString(), bytes)
+                        }
+                    } else {
+                        Toast.makeText(applicationContext, failureText, Toast.LENGTH_LONG).show()
+                    }
                     return@post
                 }
                 val parsedEntries = result.entries
-
                 val fallbackName = if (
                     parsedEntries.size == 1 &&
                     parsedEntries[0].isRegularFile &&
@@ -240,41 +326,91 @@ class MainActivity : Activity() {
                 }
                 val listing = ArchiveListing(name, displayEntries, result.format)
                 currentListing = listing
-                val shown = displayEntries.take(MAX_DISPLAY_ENTRIES)
-                adapter.submit(shown)
-                val total = FormatUtils.formatBytes(listing.totalUncompressedBytes)
-                val summary = if (displayEntries.size > MAX_DISPLAY_ENTRIES) {
-                    getString(
-                        R.string.archive_summary_truncated,
-                        name,
-                        displayEntries.size,
-                        shown.size,
-                        total
-                    )
-                } else {
-                    getString(R.string.archive_summary, name, displayEntries.size, total)
-                }
-                tvArchive.text = if (listing.hasEncryptedEntries) {
-                    summary + "\n" + getString(R.string.encrypted_entries)
-                } else {
-                    summary
-                }
-                tvStatus.text = getString(R.string.ready)
+                archiveName = name
+                inspectUsedPassword = usedPassword
+                adapter.submit(displayEntries.take(MAX_DISPLAY_ENTRIES))
+                updateHeader(listing)
+                updateBottomBar()
                 updateButtons()
             }
         }
     }
 
-    private fun startExtraction() {
+    private fun isPasswordError(message: String): Boolean {
+        val lower = message.lowercase(Locale.US)
+        return lower.contains("password") ||
+            lower.contains("passphrase") ||
+            lower.contains("encrypt")
+    }
+
+    private fun updateHeader(listing: ArchiveListing?) {
+        tvArchiveName.text = archiveName ?: getString(R.string.no_archive_selected)
+        if (listing == null) {
+            tvArchiveFormat.text = ""
+            tvArchiveSize.text = ""
+        } else {
+            tvArchiveFormat.text = formatLabel(listing)
+            tvArchiveSize.text = FormatUtils.formatBytes(listing.totalUncompressedBytes)
+        }
+    }
+
+    private fun formatLabel(listing: ArchiveListing): String {
+        if (listing.format == ArchiveFormat.RAR) return "RAR"
+        if (listing.format == ArchiveFormat.SEVEN_Z) return "7Z"
+        val lower = listing.archiveName.lowercase(Locale.US)
+        return when {
+            lower.endsWith(".tar.gz") || lower.endsWith(".tgz") -> "TAR.GZ"
+            lower.endsWith(".tar.bz2") || lower.endsWith(".tbz2") -> "TAR.BZ2"
+            lower.endsWith(".tar.xz") || lower.endsWith(".txz") -> "TAR.XZ"
+            lower.endsWith(".tar.zst") -> "TAR.ZST"
+            else -> {
+                val extension = lower.substringAfterLast('.', "")
+                if (extension.isEmpty() || extension.length > 6) {
+                    "ARCHIVE"
+                } else {
+                    extension.uppercase(Locale.US)
+                }
+            }
+        }
+    }
+
+    private fun updateBottomBar() {
+        if (extracting) return
+        val name = archiveName ?: getString(R.string.no_archive_selected)
+        val selected = adapter.selectedCount()
+        tvBottom.text = if (selected > 0) {
+            getString(R.string.archive_selection_summary, name, selected)
+        } else {
+            name
+        }
+    }
+
+    private fun onExtractClicked() {
+        if (extracting) return
+        val listing = currentListing ?: return
+        if (archiveUri == null) return
+        if (listing.fileCount == 0) {
+            tvBottom.text = getString(R.string.nothing_to_extract)
+            return
+        }
+        if (treeUri == null) {
+            pendingExtractAfterDestination = true
+            pickDestination()
+            return
+        }
+        if (listing.hasEncryptedEntries || inspectUsedPassword) {
+            showPasswordDialog(R.string.password_required, R.string.extract) { bytes ->
+                startExtraction(bytes)
+            }
+        } else {
+            startExtraction(null)
+        }
+    }
+
+    private fun startExtraction(passwordBytes: ByteArray?) {
         val archive = archiveUri ?: return
         val tree = treeUri ?: return
         val listing = currentListing ?: return
-        if (listing.fileCount == 0) {
-            tvStatus.text = getString(R.string.nothing_to_extract)
-            return
-        }
-
-        val passwordBytes = takePasswordFromField()
 
         extracting = true
         cancelRequested.set(false)
@@ -282,11 +418,12 @@ class MainActivity : Activity() {
         progress.progress = 0
         progress.isIndeterminate = listing.totalUncompressedBytes <= 0L
         progress.visibility = View.VISIBLE
-        tvStatus.text = getString(R.string.extracting)
+        tvBottom.text = getString(R.string.extracting)
         updateButtons()
 
         val totalBytes = listing.totalUncompressedBytes
         val fallbackName = rawOutputName
+        val selection = adapter.selectedPaths()
 
         executor.execute {
             var result = -1
@@ -296,7 +433,8 @@ class MainActivity : Activity() {
                 val safDestination = SafDestination(
                     applicationContext,
                     tree,
-                    fallbackName
+                    fallbackName,
+                    if (selection.isEmpty()) null else selection
                 ) { cancelRequested.get() }
                 safDestination.progressListener = { bytes, currentPath ->
                     val now = SystemClock.uptimeMillis()
@@ -341,7 +479,7 @@ class MainActivity : Activity() {
             progress.progress = (scaled * 1000.0).toInt().coerceIn(0, 1000)
         }
         val label = currentPath.ifEmpty { "\u2026" }
-        tvStatus.text = getString(
+        tvBottom.text = getString(
             R.string.extraction_progress,
             label,
             FormatUtils.formatBytes(bytes.coerceAtLeast(0L)),
@@ -354,7 +492,9 @@ class MainActivity : Activity() {
         extracting = false
         cancelRequested.set(false)
         progress.visibility = View.GONE
-        tvStatus.text = when {
+        updateButtons()
+        updateBottomBar()
+        val message = when {
             error != null -> getString(
                 R.string.extraction_failed,
                 error.message ?: "unknown error"
@@ -366,34 +506,74 @@ class MainActivity : Activity() {
                 summary.skippedEntries
             )
         }
-        updateButtons()
+        AlertDialog.Builder(this)
+            .setTitle(R.string.extract_screen_title)
+            .setMessage(message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
     }
 
     private fun requestCancel() {
         if (!extracting) return
         cancelRequested.set(true)
-        btnCancel.isEnabled = false
-        tvStatus.text = getString(R.string.cancelling)
+        tvBottom.text = getString(R.string.cancelling)
     }
 
     private fun updateButtons() {
         val busy = extracting
+        btnBack.isEnabled = true
         btnChooseDestination.isEnabled = !busy
+        btnExtract.isEnabled = !busy && currentListing != null && archiveUri != null
         btnReload.isEnabled = !busy
-        btnReload.visibility = if (archiveUri != null && currentListing == null) {
-            View.VISIBLE
-        } else {
-            View.GONE
-        }
-        btnExtract.isEnabled = !busy && archiveUri != null && treeUri != null &&
-            (currentListing?.fileCount ?: 0) > 0
-        btnCancel.isEnabled = busy
-        etPassword.isEnabled = !busy
+        btnOverflow.isEnabled = true
+        archiveHeader.isEnabled = !busy
+        lvEntries.isEnabled = !busy
     }
+
+    private fun showOverflow(anchor: View) {
+        val popup = PopupMenu(this, anchor)
+        if (extracting) {
+            popup.menu.add(0, MENU_CANCEL, 0, R.string.cancel_extraction)
+        } else {
+            popup.menu.add(0, MENU_PASSWORD, 0, R.string.password_title)
+            popup.menu.add(0, MENU_RELOAD, 1, R.string.reload_archive)
+            popup.menu.add(0, MENU_ABOUT, 2, R.string.about)
+        }
+        popup.setOnMenuItemClickListener { item ->
+            when (item.itemId) {
+                MENU_CANCEL -> requestCancel()
+                MENU_PASSWORD -> showPasswordDialog(
+                    R.string.password_title,
+                    android.R.string.ok
+                ) { bytes ->
+                    archiveUri?.let { inspectArchive(it.toString(), bytes) }
+                }
+                MENU_RELOAD -> reloadOrRetry()
+                MENU_ABOUT -> showAbout()
+            }
+            true
+        }
+        popup.show()
+    }
+
+    private fun showAbout() {
+        AlertDialog.Builder(this)
+            .setTitle(R.string.about)
+            .setMessage(R.string.about_message)
+            .setPositiveButton(android.R.string.ok, null)
+            .show()
+    }
+
+    private fun dp(value: Int): Int =
+        (value * resources.displayMetrics.density + 0.5f).toInt()
 
     companion object {
         const val EXTRA_ARCHIVE_URI = "archive_uri"
         private const val REQUEST_DESTINATION = 1002
+        private const val MENU_CANCEL = 1
+        private const val MENU_PASSWORD = 2
+        private const val MENU_RELOAD = 3
+        private const val MENU_ABOUT = 4
         private const val STATE_ARCHIVE = "archive"
         private const val STATE_DESTINATION = "destination"
         private const val MAX_DISPLAY_ENTRIES = 5000
