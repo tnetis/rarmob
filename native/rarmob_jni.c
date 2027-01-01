@@ -55,6 +55,13 @@ static int64_t now_ms(void) {
     return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000L);
 }
 
+static int entry_is_regular(struct archive_entry *entry) {
+    if (archive_entry_filetype(entry) != AE_IFREG) return 0;
+    if (archive_entry_hardlink(entry) != NULL) return 0;
+    if (archive_entry_symlink(entry) != NULL) return 0;
+    return 1;
+}
+
 static char *hex_encode(const char *data, size_t len) {
     static const char HEX[] = "0123456789abcdef";
     if (len > (SIZE_MAX - 1) / 2) return NULL;
@@ -230,7 +237,7 @@ Java_app_rarmob_nativebridge_NativeArchive_list(
 
         int type = 0;
         mode_t file_type = archive_entry_filetype(entry);
-        if (file_type == AE_IFREG) type = 1;
+        if (entry_is_regular(entry)) type = 1;
         else if (file_type == AE_IFDIR) type = 2;
 
         la_int64_t entry_size = archive_entry_size(entry);
@@ -408,7 +415,7 @@ Java_app_rarmob_nativebridge_NativeArchive_extract(
             continue;
         }
 
-        if (file_type != AE_IFREG) {
+        if (!entry_is_regular(entry)) {
             /* Symlinks, hardlinks, devices and other special entries are skipped. */
             (*env)->DeleteLocalRef(env, java_path);
             int skip_result = archive_read_data_skip(a);
