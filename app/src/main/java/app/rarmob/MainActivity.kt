@@ -20,7 +20,6 @@ import android.widget.ListView
 import android.widget.PopupMenu
 import android.widget.ProgressBar
 import android.widget.TextView
-import android.widget.Toast
 import app.rarmob.extract.ArchiveFormat
 import app.rarmob.extract.ArchiveInspection
 import app.rarmob.extract.ArchiveListing
@@ -299,7 +298,11 @@ class MainActivity : Activity() {
                             inspectArchive(uri.toString(), bytes)
                         }
                     } else {
-                        Toast.makeText(applicationContext, failureText, Toast.LENGTH_LONG).show()
+                        AlertDialog.Builder(this)
+                            .setTitle(R.string.inspect_failed_title)
+                            .setMessage(message)
+                            .setPositiveButton(android.R.string.ok, null)
+                            .show()
                     }
                     return@post
                 }

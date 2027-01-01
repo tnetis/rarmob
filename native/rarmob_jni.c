@@ -241,7 +241,7 @@ Java_app_rarmob_nativebridge_NativeArchive_list(
     while (1) {
         int read_result = archive_read_next_header(a, &entry);
         if (read_result == ARCHIVE_EOF) break;
-        if (read_result != ARCHIVE_OK) {
+        if (read_result != ARCHIVE_OK && read_result != ARCHIVE_WARN) {
             throw_archive_error(env, a, "Cannot read archive entry");
             goto cleanup;
         }
@@ -295,7 +295,7 @@ Java_app_rarmob_nativebridge_NativeArchive_list(
         if ((*env)->ExceptionCheck(env)) goto cleanup;
 
         int skip_result = archive_read_data_skip(a);
-        if (skip_result != ARCHIVE_OK) {
+        if (skip_result != ARCHIVE_OK && skip_result != ARCHIVE_WARN) {
             throw_archive_error(env, a, "Cannot read archive entry");
             goto cleanup;
         }
@@ -385,7 +385,7 @@ Java_app_rarmob_nativebridge_NativeArchive_extract(
         struct archive_entry *entry = NULL;
         int read_result = archive_read_next_header(a, &entry);
         if (read_result == ARCHIVE_EOF) break;
-        if (read_result != ARCHIVE_OK) {
+        if (read_result != ARCHIVE_OK && read_result != ARCHIVE_WARN) {
             throw_archive_error(env, a, "Cannot read archive entry");
             result = -1;
             break;
@@ -399,7 +399,7 @@ Java_app_rarmob_nativebridge_NativeArchive_extract(
         const char *path = archive_entry_pathname(entry);
         if (path == NULL || path[0] == '\0') {
             int skip_result = archive_read_data_skip(a);
-            if (skip_result != ARCHIVE_OK) {
+            if (skip_result != ARCHIVE_OK && skip_result != ARCHIVE_WARN) {
                 throw_archive_error(env, a, "Cannot read archive entry");
                 result = -1;
             }
@@ -434,7 +434,7 @@ Java_app_rarmob_nativebridge_NativeArchive_extract(
                 break;
             }
             int skip_result = archive_read_data_skip(a);
-            if (skip_result != ARCHIVE_OK) {
+            if (skip_result != ARCHIVE_OK && skip_result != ARCHIVE_WARN) {
                 throw_archive_error(env, a, "Cannot read archive entry");
                 result = -1;
                 break;
@@ -446,7 +446,7 @@ Java_app_rarmob_nativebridge_NativeArchive_extract(
             /* Symlinks, hardlinks, devices and other special entries are skipped. */
             (*env)->DeleteLocalRef(env, java_path);
             int skip_result = archive_read_data_skip(a);
-            if (skip_result != ARCHIVE_OK) {
+            if (skip_result != ARCHIVE_OK && skip_result != ARCHIVE_WARN) {
                 throw_archive_error(env, a, "Cannot read archive entry");
                 result = -1;
                 break;
@@ -465,7 +465,7 @@ Java_app_rarmob_nativebridge_NativeArchive_extract(
         }
         if (output_fd < 0) {
             int skip_result = archive_read_data_skip(a);
-            if (skip_result != ARCHIVE_OK) {
+            if (skip_result != ARCHIVE_OK && skip_result != ARCHIVE_WARN) {
                 throw_archive_error(env, a, "Cannot read archive entry");
                 result = -1;
                 break;

@@ -268,7 +268,7 @@ std::string itemPath(const plzma::SharedPtr<plzma::Item>& item) {
 
 } // namespace
 
-JNIEXPORT jobjectArray JNICALL
+extern "C" JNIEXPORT jobjectArray JNICALL
 Java_app_rarmob_nativebridge_NativeArchive_list7z(
     JNIEnv* env, jobject thiz, jint fd, jbyteArray passwordArray) {
     (void)thiz;
@@ -373,7 +373,7 @@ Java_app_rarmob_nativebridge_NativeArchive_list7z(
     }
 }
 
-JNIEXPORT jint JNICALL
+extern "C" JNIEXPORT jint JNICALL
 Java_app_rarmob_nativebridge_NativeArchive_extract7z(
     JNIEnv* env,
     jobject thiz,

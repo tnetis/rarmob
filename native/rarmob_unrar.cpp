@@ -140,7 +140,7 @@ int CALLBACK unrar_callback(UINT msg, LPARAM userData, LPARAM p1, LPARAM p2) {
 
 } // namespace
 
-JNIEXPORT jobjectArray JNICALL
+extern "C" JNIEXPORT jobjectArray JNICALL
 Java_app_rarmob_nativebridge_NativeArchive_listRar(
     JNIEnv* env, jobject thiz, jint fd, jbyteArray passwordArray) {
     (void)thiz;
@@ -264,7 +264,7 @@ Java_app_rarmob_nativebridge_NativeArchive_listRar(
     return result;
 }
 
-JNIEXPORT jint JNICALL
+extern "C" JNIEXPORT jint JNICALL
 Java_app_rarmob_nativebridge_NativeArchive_extractRar(
     JNIEnv* env,
     jobject thiz,

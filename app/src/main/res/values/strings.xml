@@ -79,6 +79,7 @@
     <string name="extraction_cancelled">Extraction cancelled. Partial output was removed.</string>
     <string name="extraction_failed">Extraction failed: %1$s</string>
     <string name="inspect_failed">Could not read archive: %1$s</string>
+    <string name="inspect_failed_title">Could not read archive</string>
     <string name="nothing_to_extract">There is nothing to extract.</string>
     <string name="directory_entry">[folder]</string>
     <string name="unsupported_entry">[unsupported]</string>
