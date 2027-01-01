@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Rarmob</string>
+    <string name="subtitle">Private, offline archive extractor</string>
+    <string name="choose_archive">Choose archive</string>
+    <string name="choose_destination">Choose destination folder</string>
+    <string name="no_archive_selected">No archive selected</string>
+    <string name="no_destination_selected">No destination folder selected</string>
+    <string name="password_hint">Password (optional)</string>
+    <string name="extract">Extract</string>
+    <string name="cancel">Cancel</string>
+    <string name="contents_title">Contents</string>
+    <string name="ready">Select a zip, tar or tar.gz archive and a destination folder.</string>
+    <string name="loading_archive">Reading archive…</string>
+    <string name="archive_summary">%1$s\n%2$d entries · %3$s</string>
+    <string name="archive_summary_truncated">%1$s\n%2$d entries · first %3$d shown · %4$s</string>
+    <string name="encrypted_entries">Contains encrypted entries</string>
+    <string name="extracting">Extracting…</string>
+    <string name="extraction_progress">%1$s · %2$s / %3$s</string>
+    <string name="extraction_done">Extraction complete: %1$d files, %2$d skipped</string>
+    <string name="extraction_cancelled">Extraction cancelled. Partial output was removed.</string>
+    <string name="extraction_failed">Extraction failed: %1$s</string>
+    <string name="inspect_failed">Could not read archive: %1$s</string>
+    <string name="destination_ready">Destination: %1$s</string>
+    <string name="destination_selected">Selected folder</string>
+    <string name="destination_not_writable">Could not open the destination folder.</string>
+    <string name="nothing_to_extract">There is nothing to extract.</string>
+    <string name="directory_entry">[folder]</string>
+    <string name="unsupported_entry">[unsupported]</string>
+    <string name="encrypted_marker">encrypted</string>
+    <string name="cancelling">Cancelling…</string>
+</resources>
