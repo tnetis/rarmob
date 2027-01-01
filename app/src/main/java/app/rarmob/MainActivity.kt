@@ -172,10 +172,8 @@ class MainActivity : Activity() {
                 Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         }.isSuccess
-        if (!persisted) {
-            // Some providers do not offer persistable grants; the transient grant still
-            // covers this session.
-        }
+        // If the provider does not offer persistable grants, the transient grant
+        // still covers this session.
         treeUri = uri
         updateDestinationLabel()
         updateButtons()
@@ -215,7 +213,8 @@ class MainActivity : Activity() {
                 val name = UriUtils.displayName(applicationContext, uri)
                     ?: uri.lastPathSegment
                     ?: getString(R.string.app_name)
-                if (entries == null) {
+                val parsedEntries = entries
+                if (parsedEntries == null) {
                     currentListing = null
                     adapter.submit(emptyList())
                     tvArchive.text = getString(R.string.no_archive_selected)
@@ -227,21 +226,21 @@ class MainActivity : Activity() {
                     return@post
                 }
 
-                val listing = ArchiveListing(name, entries)
+                val listing = ArchiveListing(name, parsedEntries)
                 currentListing = listing
-                val shown = entries.take(MAX_DISPLAY_ENTRIES)
+                val shown = parsedEntries.take(MAX_DISPLAY_ENTRIES)
                 adapter.submit(shown)
                 val total = FormatUtils.formatBytes(listing.totalUncompressedBytes)
-                val summary = if (entries.size > MAX_DISPLAY_ENTRIES) {
+                val summary = if (parsedEntries.size > MAX_DISPLAY_ENTRIES) {
                     getString(
                         R.string.archive_summary_truncated,
                         name,
-                        entries.size,
+                        parsedEntries.size,
                         shown.size,
                         total
                     )
                 } else {
-                    getString(R.string.archive_summary, name, entries.size, total)
+                    getString(R.string.archive_summary, name, parsedEntries.size, total)
                 }
                 tvArchive.text = if (listing.hasEncryptedEntries) {
                     summary + "\n" + getString(R.string.encrypted_entries)
@@ -314,8 +313,10 @@ class MainActivity : Activity() {
                 runCatching { destination.rollback() }
             }
             val summary = destination.summary()
+            val finalResult = result
+            val finalError = error
             mainHandler.post {
-                finishExtraction(result, error, summary)
+                finishExtraction(finalResult, finalError, summary)
             }
         }
     }
