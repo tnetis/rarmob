@@ -64,6 +64,15 @@
         android:textColor="@color/text_secondary"
         android:textSize="13sp" />
 
+    <Button
+        android:id="@+id/btnReload"
+        style="@style/RarmobButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="8dp"
+        android:text="@string/reload_archive"
+        android:visibility="gone" />
+
     <EditText
         android:id="@+id/etPassword"
         android:layout_width="match_parent"

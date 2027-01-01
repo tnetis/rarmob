@@ -14,7 +14,7 @@ import android.widget.EditText
 import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.TextView
-import app.rarmob.extract.ArchiveEntry
+import app.rarmob.extract.ArchiveInspection
 import app.rarmob.extract.ArchiveListing
 import app.rarmob.extract.ArchiveReader
 import app.rarmob.extract.ExtractionSummary
@@ -32,6 +32,7 @@ class MainActivity : Activity() {
 
     private lateinit var btnChooseArchive: Button
     private lateinit var btnChooseDestination: Button
+    private lateinit var btnReload: Button
     private lateinit var btnExtract: Button
     private lateinit var btnCancel: Button
     private lateinit var tvArchive: TextView
@@ -59,6 +60,7 @@ class MainActivity : Activity() {
 
         btnChooseArchive = findViewById(R.id.btnChooseArchive)
         btnChooseDestination = findViewById(R.id.btnChooseDestination)
+        btnReload = findViewById(R.id.btnReload)
         btnExtract = findViewById(R.id.btnExtract)
         btnCancel = findViewById(R.id.btnCancel)
         tvArchive = findViewById(R.id.tvArchive)
@@ -73,6 +75,7 @@ class MainActivity : Activity() {
 
         btnChooseArchive.setOnClickListener { pickArchive() }
         btnChooseDestination.setOnClickListener { pickDestination() }
+        btnReload.setOnClickListener { reloadArchive() }
         btnExtract.setOnClickListener { startExtraction() }
         btnCancel.setOnClickListener { requestCancel() }
 
@@ -82,7 +85,7 @@ class MainActivity : Activity() {
         }
         savedInstanceState?.getString(STATE_ARCHIVE)?.let {
             archiveUri = Uri.parse(it)
-            inspectArchive(it)
+            inspectArchive(it, null)
         }
 
         updateButtons()
@@ -164,7 +167,29 @@ class MainActivity : Activity() {
         tvArchive.text = getString(R.string.no_archive_selected)
         tvStatus.text = getString(R.string.loading_archive)
         updateButtons()
-        inspectArchive(uri.toString())
+        inspectArchive(uri.toString(), null)
+    }
+
+    private fun reloadArchive() {
+        val uri = archiveUri ?: return
+        val passwordBytes = takePasswordFromField()
+        currentListing = null
+        rawOutputName = null
+        adapter.submit(emptyList())
+        updateButtons()
+        inspectArchive(uri.toString(), passwordBytes)
+    }
+
+    private fun takePasswordFromField(): ByteArray? {
+        val editable = etPassword.text
+        val chars = CharArray(editable.length) { index -> editable[index] }
+        etPassword.setText("")
+        return if (chars.isEmpty()) {
+            chars.fill('\u0000')
+            null
+        } else {
+            PasswordEncoding.toUtf8AndWipe(chars)
+        }
     }
 
     private fun handleDestinationPicked(data: Intent?) {
@@ -200,24 +225,26 @@ class MainActivity : Activity() {
         tvDestination.text = getString(R.string.destination_ready, name)
     }
 
-    private fun inspectArchive(uriString: String) {
+    private fun inspectArchive(uriString: String, passwordBytes: ByteArray?) {
         val uri = Uri.parse(uriString)
         tvStatus.text = getString(R.string.loading_archive)
         executor.execute {
-            var entries: List<ArchiveEntry>? = null
+            var inspection: ArchiveInspection? = null
             var errorMessage: String? = null
             try {
-                entries = ArchiveReader.inspect(applicationContext, uri, null)
+                inspection = ArchiveReader.inspect(applicationContext, uri, passwordBytes)
             } catch (e: Exception) {
                 errorMessage = e.message ?: e.javaClass.simpleName
+            } finally {
+                PasswordEncoding.wipe(passwordBytes)
             }
             mainHandler.post {
                 if (isFinishing || isDestroyed) return@post
                 val name = UriUtils.displayName(applicationContext, uri)
                     ?: uri.lastPathSegment
                     ?: getString(R.string.app_name)
-                val parsedEntries = entries
-                if (parsedEntries == null) {
+                val result = inspection
+                if (result == null) {
                     currentListing = null
                     rawOutputName = null
                     adapter.submit(emptyList())
@@ -225,10 +252,11 @@ class MainActivity : Activity() {
                     tvStatus.text = getString(
                         R.string.inspect_failed,
                         errorMessage ?: "unknown error"
-                    )
+                    ) + "\n" + getString(R.string.password_retry_hint)
                     updateButtons()
                     return@post
                 }
+                val parsedEntries = result.entries
 
                 val fallbackName = if (
                     parsedEntries.size == 1 &&
@@ -245,7 +273,7 @@ class MainActivity : Activity() {
                 } else {
                     parsedEntries
                 }
-                val listing = ArchiveListing(name, displayEntries)
+                val listing = ArchiveListing(name, displayEntries, result.format)
                 currentListing = listing
                 val shown = displayEntries.take(MAX_DISPLAY_ENTRIES)
                 adapter.submit(shown)
@@ -281,15 +309,7 @@ class MainActivity : Activity() {
             return
         }
 
-        val editable = etPassword.text
-        val chars = CharArray(editable.length) { index -> editable[index] }
-        val passwordBytes: ByteArray? = if (chars.isEmpty()) {
-            chars.fill('\u0000')
-            null
-        } else {
-            PasswordEncoding.toUtf8AndWipe(chars)
-        }
-        etPassword.setText("")
+        val passwordBytes = takePasswordFromField()
 
         extracting = true
         cancelRequested.set(false)
@@ -326,6 +346,7 @@ class MainActivity : Activity() {
                 result = ArchiveReader.extract(
                     applicationContext,
                     archive,
+                    listing.format,
                     passwordBytes,
                     safDestination
                 )
@@ -394,6 +415,12 @@ class MainActivity : Activity() {
         val busy = extracting
         btnChooseArchive.isEnabled = !busy
         btnChooseDestination.isEnabled = !busy
+        btnReload.isEnabled = !busy
+        btnReload.visibility = if (archiveUri != null && currentListing == null) {
+            View.VISIBLE
+        } else {
+            View.GONE
+        }
         btnExtract.isEnabled = !busy && archiveUri != null && treeUri != null &&
             (currentListing?.fileCount ?: 0) > 0
         btnCancel.isEnabled = busy

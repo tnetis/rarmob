@@ -17,7 +17,8 @@ data class ArchiveEntry(
 
 data class ArchiveListing(
     val archiveName: String,
-    val entries: List<ArchiveEntry>
+    val entries: List<ArchiveEntry>,
+    val format: ArchiveFormat = ArchiveFormat.LIBARCHIVE
 ) {
     val fileCount: Int get() = entries.count { it.isRegularFile }
     val hasEncryptedEntries: Boolean get() = entries.any { it.encrypted }

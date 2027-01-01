@@ -44,8 +44,25 @@ jobs:
             "ndk;27.2.12479018" \
             "cmake;3.22.1"
 
+      - name: Cache native sources and dependencies
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: |
+            native/third_party
+            native/deps
+          key: native-${{ runner.os }}-${{ hashFiles('native/versions.json', 'scripts/fetch-native.sh', 'scripts/build-native-deps.sh') }}
+
       - name: Fetch pinned native sources
         run: ./scripts/fetch-native.sh
+
+      - name: Build native dependencies
+        run: |
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          CMAKE_BIN="$(find "$SDK_ROOT/cmake" -type f -path '*/bin/cmake' | sort -V | tail -n 1)"
+          if [ -n "$CMAKE_BIN" ]; then
+            export PATH="$(dirname "$CMAKE_BIN"):$PATH"
+          fi
+          ./scripts/build-native-deps.sh
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4

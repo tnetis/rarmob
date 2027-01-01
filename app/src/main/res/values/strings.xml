@@ -4,6 +4,8 @@
     <string name="subtitle">Private, offline archive extractor</string>
     <string name="choose_archive">Choose archive</string>
     <string name="choose_destination">Choose destination folder</string>
+    <string name="reload_archive">Reload archive</string>
+    <string name="password_retry_hint">Enter the password if required and tap Reload archive.</string>
     <string name="no_archive_selected">No archive selected</string>
     <string name="no_destination_selected">No destination folder selected</string>
     <string name="password_hint">Password (optional)</string>

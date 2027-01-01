@@ -3,5 +3,35 @@
     "version": "3.8.12",
     "url": "https://github.com/libarchive/libarchive/releases/download/v3.8.12/libarchive-3.8.12.tar.xz",
     "sha256": "eee4c0cd98fd69ca77fa1d8aaca8fc5ecbb93551f3f577ab4fa81cee86faa950"
+  },
+  "unrar": {
+    "version": "7.3.3",
+    "url": "https://www.rarlab.com/rar/unrarsrc-7.3.3.tar.gz",
+    "sha256": "d4221a218c58be33154e0aba4249b6f5eb022e9f72fa7ba3d61906f63be8c970"
+  },
+  "plzmasdk": {
+    "version": "1.6.1",
+    "url": "https://github.com/OlehKulykov/PLzmaSDK/archive/refs/tags/1.6.1.tar.gz",
+    "sha256": "bf2c85b869f9b94fc96bd91d096e37190dfab4f11c0fbb7e816222c1d662694a"
+  },
+  "bzip2": {
+    "version": "1.0.8",
+    "url": "https://sourceware.org/pub/bzip2/bzip2-1.0.8.tar.gz",
+    "sha256": "ab5a03176ee106d3f0fa90e381da478ddae405918153cca248e682cd0c4a2269"
+  },
+  "xz": {
+    "version": "5.8.1",
+    "url": "https://github.com/tukaani-project/xz/releases/download/v5.8.1/xz-5.8.1.tar.gz",
+    "sha256": "507825b599356c10dca1cd720c9d0d0c9d5400b9de300af00e4d1ea150795543"
+  },
+  "zstd": {
+    "version": "1.5.7",
+    "url": "https://github.com/facebook/zstd/releases/download/v1.5.7/zstd-1.5.7.tar.gz",
+    "sha256": "eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3"
+  },
+  "mbedtls": {
+    "version": "3.6.8",
+    "url": "https://github.com/Mbed-TLS/mbedtls/releases/download/mbedtls-3.6.8/mbedtls-3.6.8.tar.bz2",
+    "sha256": "bc54b818e87f49c0b3281dd85d24adaede0e63b4e822e3fbd49c005a38b9595b"
   }
 }

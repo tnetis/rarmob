@@ -97,6 +97,10 @@ static struct archive *open_archive(JNIEnv *env, jint fd, jbyteArray password) {
     }
 
     archive_read_support_filter_gzip(a);
+    archive_read_support_filter_bzip2(a);
+    archive_read_support_filter_lzma(a);
+    archive_read_support_filter_xz(a);
+    archive_read_support_filter_zstd(a);
     archive_read_support_format_zip(a);
     archive_read_support_format_tar(a);
     archive_read_support_format_raw(a);
@@ -184,6 +188,29 @@ static int report_progress(ExtractContext *ctx, int64_t total_bytes, int force) 
     ctx->last_progress_time_ms = now;
     (*ctx->env)->CallVoidMethod(ctx->env, ctx->callback, ctx->on_progress, (jlong)total_bytes);
     if ((*ctx->env)->ExceptionCheck(ctx->env)) return -1;
+    return 0;
+}
+
+JNIEXPORT jint JNICALL
+Java_app_rarmob_nativebridge_NativeArchive_detectFormat(
+    JNIEnv* env, jobject thiz, jint fd) {
+    (void)env;
+    (void)thiz;
+    if (fd < 0) return 0;
+    unsigned char magic[8];
+    ssize_t count = 0;
+    do {
+        count = pread((int)fd, magic, sizeof(magic), 0);
+    } while (count < 0 && errno == EINTR);
+    if (count < 6) return 0;
+    if (magic[0] == 0x37 && magic[1] == 0x7A && magic[2] == 0xBC &&
+        magic[3] == 0xAF && magic[4] == 0x27 && magic[5] == 0x1C) {
+        return 2;
+    }
+    if (count >= 7 && magic[0] == 0x52 && magic[1] == 0x61 && magic[2] == 0x72 &&
+        magic[3] == 0x21 && magic[4] == 0x1A && magic[5] == 0x07) {
+        return 1;
+    }
     return 0;
 }
 
