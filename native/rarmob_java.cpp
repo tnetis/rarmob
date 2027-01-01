@@ -427,7 +427,7 @@ void JavaExtractCallback::rethrowPending(JNIEnv* env) {
     }
     finish(env);
     if (localThrowable != nullptr) {
-        env->Throw(env, static_cast<jthrowable>(localThrowable));
+        env->Throw(static_cast<jthrowable>(localThrowable));
         env->DeleteLocalRef(localThrowable);
     }
 }

@@ -126,7 +126,7 @@ public:
 
     ~CallbackOutStream() noexcept override {
         if (fd_ >= 0) {
-            close(fd_);
+            ::close(fd_);
             fd_ = -1;
         }
     }
@@ -231,7 +231,7 @@ public:
 
     void close() override final {
         if (fd_ >= 0) {
-            close(fd_);
+            ::close(fd_);
             fd_ = -1;
         }
         opened_ = false;
