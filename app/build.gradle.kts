@@ -37,6 +37,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Temporary debug-signing so sideloaded test builds are installable.
+            // Phase 3 replaces this with a release keystore from CI secrets.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 

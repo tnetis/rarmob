@@ -80,9 +80,9 @@ jobs:
           path: app/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
-      - name: Upload unsigned release APKs
+      - name: Upload release APKs (debug-signed test builds)
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: rarmob-release-unsigned-apks
+          name: rarmob-release-apks
           path: app/build/outputs/apk/release/*.apk
           if-no-files-found: error

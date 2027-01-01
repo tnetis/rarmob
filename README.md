@@ -51,8 +51,9 @@ Push to `main` or open a pull request. GitHub Actions runs:
 
 Per-ABI debug APKs (`app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk`) and
 a universal debug APK are available as the `rarmob-debug-apks` workflow
-artifact. Unsigned release APKs are attached as
-`rarmob-release-unsigned-apks`.
+artifact. Optimized release APKs (R8, currently signed with the debug key so
+they can be sideloaded for testing until Phase 3 configures a release keystore)
+are attached as `rarmob-release-apks`.
 
 ## Layout
 

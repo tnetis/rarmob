@@ -198,7 +198,9 @@ CI caches `native/third_party` and `native/deps` keyed by `native/versions.json`
 and the two native scripts. If you change those, the cache key changes
 automatically. `verify-apk.sh` must print no `uses-permission` lines and must
 find native libraries in debug and release APKs. Keep lint clean; do not add
-`lintOptions { abortOnError = false }`.
+`lintOptions { abortOnError = false }`. Release is currently debug-signed on
+purpose so test APKs are installable from CI; Phase 3 replaces that with a real
+release keystore from secrets and removes this temporary signing config.
 
 ## 6. How to extend
 
