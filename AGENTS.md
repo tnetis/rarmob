@@ -137,11 +137,16 @@ rarmob/
   bzip2, lzma, xz, zstd; formats zip, tar, raw. Encrypted ZIP works through
   mbedTLS. `archive_read_data_block` is written with `pwrite` at block offsets.
 - **UnRAR**: uses the official DLL API. The archive is opened through
-  `/proc/self/fd/<dupfd>`; extraction runs with `RARProcessFile(..., RAR_TEST,
-  ...)` so `UCM_PROCESSDATA` streams unpacked bytes without writing files.
-  Password prompts use `UCM_NEEDPASSWORDW` (UTF-8→wchar_t conversion in
-  `rarmob_java.cpp`). RAR dictionaries >512 MiB are rejected via
-  `UCM_LARGEDICT`. Multi-volume requests abort with a clear error.
+  `/proc/self/fd/<dupfd>`; `scripts/fetch-native.sh` applies a tiny build-time
+  patch to `unrar/src/file.cpp` (marker `RARMOD_FD_SHIM_BEGIN`) replacing the
+  `open()` of that virtual path with `dup(fd)` so no storage permission is
+  needed even on SD cards. Extraction runs with
+  `RARProcessFile(..., RAR_TEST, ...)` so `UCM_PROCESSDATA` streams unpacked
+  bytes without writing files. Password prompts use `UCM_NEEDPASSWORDW`
+  (UTF-8→wchar_t conversion in `rarmob_java.cpp`). RAR dictionaries >512 MiB
+  are rejected via `UCM_LARGEDICT`. Multi-volume requests abort with a clear
+  error. If upstream `file.cpp` changes, update the patch needle in
+  `fetch-native.sh`.
 - **7z/PLzmaSDK**: input uses `makeSharedInStream` callbacks over a dup fd.
   `CallbackOutStream` (subclass of `plzma::OutStreamBase`, using private headers
   from the pinned PLzmaSDK source) calls Kotlin `openFile` lazily in `open()`

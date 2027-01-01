@@ -58,4 +58,37 @@ for key, info in versions.items():
 
         os.replace(dirs[0], dest)
         print(f"{key} {version}: verified and extracted to {dest}")
+
+
+def patch_unrar_fd_open() -> None:
+    version = versions["unrar"]["version"]
+    file_cpp = os.path.join(dest_root, f"unrar-{version}", "file.cpp")
+    with open(file_cpp, "r", encoding="utf-8") as handle:
+        source = handle.read()
+    if "RARMOD_FD_SHIM_BEGIN" in source:
+        return
+    needle = "  int handle=open(NameA.c_str(),flags);"
+    replacement = """  int handle=-1;
+  // RARMOD_FD_SHIM_BEGIN: reuse an already-open SAF descriptor instead of
+  // reopening /proc/self/fd through storage permissions.
+  if (NameA.compare(0, 14, "/proc/self/fd/") == 0) {
+    int sourceFd=0;
+    for (const char *p=NameA.c_str()+14; *p>='0' && *p<='9'; ++p)
+      sourceFd=sourceFd*10+(*p-'0');
+    if (sourceFd>0) {
+      handle=dup(sourceFd);
+      if (handle>=0)
+        lseek(handle,0,SEEK_SET);
+    }
+  } else
+    handle=open(NameA.c_str(),flags);
+  // RARMOD_FD_SHIM_END"""
+    if needle not in source:
+        raise SystemExit(f"unrar fd patch failed: expected code not found in {file_cpp}")
+    with open(file_cpp, "w", encoding="utf-8") as handle:
+        handle.write(source.replace(needle, replacement, 1))
+    print(f"unrar {version}: applied SAF fd open shim")
+
+
+patch_unrar_fd_open()
 PY

@@ -5,6 +5,14 @@ import org.junit.Test
 
 class ArchiveModelsTest {
     @Test
+    fun mapsNativeFormatCodes() {
+        assertEquals(ArchiveFormat.LIBARCHIVE, ArchiveFormat.fromNative(0))
+        assertEquals(ArchiveFormat.RAR, ArchiveFormat.fromNative(1))
+        assertEquals(ArchiveFormat.SEVEN_Z, ArchiveFormat.fromNative(2))
+        assertEquals(ArchiveFormat.LIBARCHIVE, ArchiveFormat.fromNative(99))
+    }
+
+    @Test
     fun sumsOnlyRegularFilesWithSaturation() {
         val listing = ArchiveListing(
             "test.zip",
