@@ -25,6 +25,11 @@ Phases 0, 1 and 2 are implemented:
   descriptors, best-effort rollback on cancel/error.
 - **Lightweight:** framework Views only, no Compose/AndroidX UI, R8 release
   build, per-ABI APKs.
+- **UI:** dark AMOLED (`#000000`) RAR-style SAF browser with yellow folder
+  icons (`#F2CC0C`), custom navigation drawer (Commands, Favorites, About; no
+  history) and an extraction screen.
+- **Open with:** `MainActivity` handles `ACTION_VIEW` for archive MIME types so
+  Rarmob appears in Android's chooser from other file managers.
 - **CI:** GitHub Actions builds, tests, lints, verifies zero permissions in
   debug and release APKs and uploads artifacts.
 

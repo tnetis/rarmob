@@ -11,6 +11,7 @@ import android.provider.DocumentsContract
 import android.view.View
 import android.widget.Button
 import android.widget.EditText
+import android.widget.ImageButton
 import android.widget.ListView
 import android.widget.ProgressBar
 import android.widget.TextView
@@ -30,7 +31,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : Activity() {
 
-    private lateinit var btnChooseArchive: Button
+    private lateinit var btnBack: ImageButton
     private lateinit var btnChooseDestination: Button
     private lateinit var btnReload: Button
     private lateinit var btnExtract: Button
@@ -58,7 +59,7 @@ class MainActivity : Activity() {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
 
-        btnChooseArchive = findViewById(R.id.btnChooseArchive)
+        btnBack = findViewById(R.id.btnBack)
         btnChooseDestination = findViewById(R.id.btnChooseDestination)
         btnReload = findViewById(R.id.btnReload)
         btnExtract = findViewById(R.id.btnExtract)
@@ -73,7 +74,7 @@ class MainActivity : Activity() {
         adapter = EntryAdapter(this)
         lvEntries.adapter = adapter
 
-        btnChooseArchive.setOnClickListener { pickArchive() }
+        btnBack.setOnClickListener { finish() }
         btnChooseDestination.setOnClickListener { pickDestination() }
         btnReload.setOnClickListener { reloadArchive() }
         btnExtract.setOnClickListener { startExtraction() }
@@ -83,9 +84,20 @@ class MainActivity : Activity() {
             treeUri = Uri.parse(it)
             updateDestinationLabel()
         }
-        savedInstanceState?.getString(STATE_ARCHIVE)?.let {
-            archiveUri = Uri.parse(it)
-            inspectArchive(it, null)
+        val incoming = intent.getStringExtra(EXTRA_ARCHIVE_URI)
+            ?: intent.dataString
+            ?: savedInstanceState?.getString(STATE_ARCHIVE)
+        if (incoming != null) {
+            archiveUri = Uri.parse(incoming)
+            runCatching {
+                contentResolver.takePersistableUriPermission(
+                    Uri.parse(incoming),
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            inspectArchive(incoming, null)
+        } else {
+            tvArchive.text = getString(R.string.no_archive_selected)
         }
 
         updateButtons()
@@ -108,36 +120,9 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
         if (resultCode != RESULT_OK) return
-        when (requestCode) {
-            REQUEST_ARCHIVE -> handleArchivePicked(data)
-            REQUEST_DESTINATION -> handleDestinationPicked(data)
+        if (requestCode == REQUEST_DESTINATION) {
+            handleDestinationPicked(data)
         }
-    }
-
-    private fun pickArchive() {
-        val intent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-            putExtra(
-                Intent.EXTRA_MIME_TYPES,
-                arrayOf(
-                    "application/zip",
-                    "application/x-zip-compressed",
-                    "application/x-tar",
-                    "application/gzip",
-                    "application/x-gzip",
-                    "application/x-compressed-tar",
-                    "application/x-bzip2",
-                    "application/x-xz",
-                    "application/octet-stream"
-                )
-            )
-            addFlags(
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or
-                    Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION
-            )
-        }
-        startActivityForResult(intent, REQUEST_ARCHIVE)
     }
 
     private fun pickDestination() {
@@ -152,22 +137,35 @@ class MainActivity : Activity() {
         startActivityForResult(intent, REQUEST_DESTINATION)
     }
 
-    private fun handleArchivePicked(data: Intent?) {
+    private fun handleDestinationPicked(data: Intent?) {
         val uri = data?.data ?: return
         runCatching {
             contentResolver.takePersistableUriPermission(
                 uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION
+                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
             )
         }
-        archiveUri = uri
-        currentListing = null
-        rawOutputName = null
-        adapter.submit(emptyList())
-        tvArchive.text = getString(R.string.no_archive_selected)
-        tvStatus.text = getString(R.string.loading_archive)
+        treeUri = uri
+        updateDestinationLabel()
         updateButtons()
-        inspectArchive(uri.toString(), null)
+    }
+
+    private fun updateDestinationLabel() {
+        val uri = treeUri
+        if (uri == null) {
+            tvDestination.text = getString(R.string.no_destination_selected)
+            return
+        }
+        val rootId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
+        val rootUri = if (rootId != null) {
+            DocumentsContract.buildDocumentUriUsingTree(uri, rootId)
+        } else {
+            uri
+        }
+        val name = UriUtils.displayName(this, rootUri)
+            ?: uri.lastPathSegment
+            ?: getString(R.string.destination_selected)
+        tvDestination.text = getString(R.string.destination_ready, name)
     }
 
     private fun reloadArchive() {
@@ -190,39 +188,6 @@ class MainActivity : Activity() {
         } else {
             PasswordEncoding.toUtf8AndWipe(chars)
         }
-    }
-
-    private fun handleDestinationPicked(data: Intent?) {
-        val uri = data?.data ?: return
-        val persisted = runCatching {
-            contentResolver.takePersistableUriPermission(
-                uri,
-                Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
-            )
-        }.isSuccess
-        // If the provider does not offer persistable grants, the transient grant
-        // still covers this session.
-        treeUri = uri
-        updateDestinationLabel()
-        updateButtons()
-    }
-
-    private fun updateDestinationLabel() {
-        val uri = treeUri
-        if (uri == null) {
-            tvDestination.text = getString(R.string.no_destination_selected)
-            return
-        }
-        val rootId = runCatching { DocumentsContract.getTreeDocumentId(uri) }.getOrNull()
-        val rootUri = if (rootId != null) {
-            DocumentsContract.buildDocumentUriUsingTree(uri, rootId)
-        } else {
-            uri
-        }
-        val name = UriUtils.displayName(this, rootUri)
-            ?: uri.lastPathSegment
-            ?: getString(R.string.destination_selected)
-        tvDestination.text = getString(R.string.destination_ready, name)
     }
 
     private fun inspectArchive(uriString: String, passwordBytes: ByteArray?) {
@@ -372,7 +337,7 @@ class MainActivity : Activity() {
         if (!extracting) return
         progress.isIndeterminate = totalBytes <= 0L
         if (totalBytes > 0L) {
-            val scaled = (bytes.coerceAtLeast(0L).toDouble() / totalBytes.toDouble())
+            val scaled = bytes.coerceAtLeast(0L).toDouble() / totalBytes.toDouble()
             progress.progress = (scaled * 1000.0).toInt().coerceIn(0, 1000)
         }
         val label = currentPath.ifEmpty { "\u2026" }
@@ -413,7 +378,6 @@ class MainActivity : Activity() {
 
     private fun updateButtons() {
         val busy = extracting
-        btnChooseArchive.isEnabled = !busy
         btnChooseDestination.isEnabled = !busy
         btnReload.isEnabled = !busy
         btnReload.visibility = if (archiveUri != null && currentListing == null) {
@@ -427,12 +391,12 @@ class MainActivity : Activity() {
         etPassword.isEnabled = !busy
     }
 
-    private companion object {
-        const val REQUEST_ARCHIVE = 1001
-        const val REQUEST_DESTINATION = 1002
-        const val STATE_ARCHIVE = "archive"
-        const val STATE_DESTINATION = "destination"
-        const val MAX_DISPLAY_ENTRIES = 5000
-        const val PROGRESS_INTERVAL_MS = 100L
+    companion object {
+        const val EXTRA_ARCHIVE_URI = "archive_uri"
+        private const val REQUEST_DESTINATION = 1002
+        private const val STATE_ARCHIVE = "archive"
+        private const val STATE_DESTINATION = "destination"
+        private const val MAX_DISPLAY_ENTRIES = 5000
+        private const val PROGRESS_INTERVAL_MS = 100L
     }
 }

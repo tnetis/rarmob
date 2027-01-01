@@ -10,7 +10,10 @@ Rarmob is a lightweight, privacy-first Android archive extractor. It is
 offline, has **zero Android permissions** and extracts archives directly into a
 user-selected Storage Access Framework (SAF) folder.
 
-- Language/UI: Kotlin, framework Views only, English-only strings.
+- Language/UI: Kotlin, framework Views only, English-only strings. Dark AMOLED
+  theme (`#000000` background, folder icons `#F2CC0C`). Main screen is a
+  RAR-like SAF browser with a custom no-AndroidX navigation drawer (Commands,
+  Favorites, About; no history section).
 - Native core: C/C++ via JNI, compiled with the Android NDK in GitHub Actions.
 - Target: small APK, fast startup, no network stack at all.
 - Current state: **Phase 0 + Phase 1 + Phase 2 implemented**.
@@ -80,10 +83,11 @@ rarmob/
 │   └── src/
 │       ├── main/AndroidManifest.xml
 │       ├── main/java/app/rarmob/
-│       │   ├── MainActivity.kt     # single Activity, SAF pickers, threading
+│       │   ├── BrowserActivity.kt  # launcher, SAF browser + custom drawer
+│       │   ├── MainActivity.kt     # extraction screen (also ACTION_VIEW)
 │       │   ├── extract/            # models, format dispatch, sanitizer, SAF
 │       │   ├── nativebridge/       # NativeArchive + ExtractCallback JNI API
-│       │   ├── ui/                 # EntryAdapter
+│       │   ├── ui/                 # BrowserAdapter + EntryAdapter
 │       │   └── util/               # formatting, URI, password helpers
 │       ├── main/res/               # layouts, English strings, dark theme
 │       └── test/                   # JVM unit tests (JUnit 4)
@@ -110,27 +114,38 @@ rarmob/
 ## 4. Architecture
 
 ### Flow
-1. `MainActivity` opens SAF pickers (`ACTION_OPEN_DOCUMENT`,
-   `ACTION_OPEN_DOCUMENT_TREE`) and persists read/write grants.
-2. `ArchiveReader.inspect()` reads the archive magic via
+1. `BrowserActivity` is the launcher. It shows a dark AMOLED file browser
+   backed by a user-granted SAF tree (`ACTION_OPEN_DOCUMENT_TREE`). The custom
+   drawer has Commands (Open folder/Open archive), Favorites (Device storage /
+   SD card shortcuts that open the system folder picker at that volume) and
+   About; **there is deliberately no history/recent list**. Tapping a folder
+   enters it, back steps up, and the bottom bar shows the current path.
+   Tapping an archive launches `MainActivity` with `EXTRA_ARCHIVE_URI`; the
+   toolbar archive icon uses the system file picker directly.
+2. `MainActivity` is also exported as an `ACTION_VIEW` target for archive MIME
+   types (ZIP, RAR, 7z, TAR, GZ, BZ2, XZ, ZSTD, JAR, octet-stream), so other
+   file managers can open an archive in Rarmob (once/always via Android's
+   chooser). It takes the read URI permission and reads the archive.
+3. `ArchiveReader.inspect()` reads the archive magic via
    `NativeArchive.detectFormat(fd)`:
    - `1` = RAR (`Rar!\x1A\x07...`) → `listRar`
    - `2` = 7z (`7z\xBC\xAF\x27\x1C`) → `list7z`
    - `0` = everything else → `list` (libarchive)
-3. Native returns an array of ASCII lines `type|size|encrypted|hex(path)`;
+4. Native returns an array of ASCII lines `type|size|encrypted|hex(path)`;
    Kotlin parses and displays them. If inspection fails (e.g. encrypted 7z/RAR
    headers), the UI shows **Reload archive**; the user can enter a password and
    tap it to inspect again.
-4. `ArchiveReader.extract()` dispatches to the same engine selected during
-   inspection and passes `SafDestination` as `ExtractCallback`.
-5. Native calls back into Kotlin on the worker thread:
+5. `ArchiveReader.extract()` dispatches to the same engine selected during
+   inspection (using the destination tree picked in `MainActivity`) and
+   passes `SafDestination` as `ExtractCallback`.
+6. Native calls back into Kotlin on the worker thread:
    - `makeDirectory(pathHex)` → creates folders via `DocumentsContract`.
    - `openFile(pathHex, size)` → creates a document and returns a detached
      write fd. Native owns and closes it. Returns `-1` to skip.
    - `onProgress(totalBytes)`, `isCancelled()`.
-6. All engines stream directly into the destination fd and enforce limits.
+7. All engines stream directly into the destination fd and enforce limits.
    No whole-entry memory buffering and no temp files.
-7. On cancellation/error, Kotlin calls `SafDestination.rollback()`.
+8. On cancellation/error, Kotlin calls `SafDestination.rollback()`.
 
 ### Engine specifics
 - **libarchive**: `archive_read_open_fd` on a dup of the SAF fd; filters gzip,
