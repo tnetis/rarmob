@@ -35,12 +35,17 @@ Push to `main` or open a pull request. GitHub Actions runs:
 
 ```bash
 ./scripts/fetch-native.sh
-./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug
-./scripts/verify-apk.sh app/build/outputs/apk/debug/*.apk
+./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
+./scripts/verify-apk.sh \
+  app/build/outputs/apk/debug/*.apk \
+  app/build/outputs/apk/release/*.apk
 ```
 
-APKs are available as the `rarmob-debug-apks` workflow artifact. Do not try to
-compile locally; the project is intentionally verified through CI.
+Per-ABI debug APKs (`app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk`) and a
+universal debug APK are available as the `rarmob-debug-apks` workflow
+artifact. Unsigned release APKs are attached as
+`rarmob-release-unsigned-apks`. Do not try to compile locally; the project is
+intentionally verified through CI.
 
 ## Layout
 

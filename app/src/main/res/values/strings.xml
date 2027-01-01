@@ -23,7 +23,6 @@
     <string name="inspect_failed">Could not read archive: %1$s</string>
     <string name="destination_ready">Destination: %1$s</string>
     <string name="destination_selected">Selected folder</string>
-    <string name="destination_not_writable">Could not open the destination folder.</string>
     <string name="nothing_to_extract">There is nothing to extract.</string>
     <string name="directory_entry">[folder]</string>
     <string name="unsupported_entry">[unsupported]</string>

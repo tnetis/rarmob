@@ -48,6 +48,7 @@ class MainActivity : Activity() {
     private var archiveUri: Uri? = null
     private var treeUri: Uri? = null
     private var currentListing: ArchiveListing? = null
+    private var rawOutputName: String? = null
     private var extracting = false
     private var lastProgressPost = 0L
 
@@ -157,6 +158,7 @@ class MainActivity : Activity() {
         }
         archiveUri = uri
         currentListing = null
+        rawOutputName = null
         adapter.submit(emptyList())
         tvArchive.text = getString(R.string.no_archive_selected)
         tvStatus.text = getString(R.string.loading_archive)
@@ -216,6 +218,7 @@ class MainActivity : Activity() {
                 val parsedEntries = entries
                 if (parsedEntries == null) {
                     currentListing = null
+                    rawOutputName = null
                     adapter.submit(emptyList())
                     tvArchive.text = getString(R.string.no_archive_selected)
                     tvStatus.text = getString(
@@ -226,21 +229,36 @@ class MainActivity : Activity() {
                     return@post
                 }
 
-                val listing = ArchiveListing(name, parsedEntries)
+                val fallbackName = if (
+                    parsedEntries.size == 1 &&
+                    parsedEntries[0].isRegularFile &&
+                    parsedEntries[0].path == "data"
+                ) {
+                    RawNameUtils.gzipOutputName(name)
+                } else {
+                    null
+                }
+                rawOutputName = fallbackName
+                val displayEntries = if (fallbackName != null) {
+                    listOf(parsedEntries[0].copy(path = fallbackName))
+                } else {
+                    parsedEntries
+                }
+                val listing = ArchiveListing(name, displayEntries)
                 currentListing = listing
-                val shown = parsedEntries.take(MAX_DISPLAY_ENTRIES)
+                val shown = displayEntries.take(MAX_DISPLAY_ENTRIES)
                 adapter.submit(shown)
                 val total = FormatUtils.formatBytes(listing.totalUncompressedBytes)
-                val summary = if (parsedEntries.size > MAX_DISPLAY_ENTRIES) {
+                val summary = if (displayEntries.size > MAX_DISPLAY_ENTRIES) {
                     getString(
                         R.string.archive_summary_truncated,
                         name,
-                        parsedEntries.size,
+                        displayEntries.size,
                         shown.size,
                         total
                     )
                 } else {
-                    getString(R.string.archive_summary, name, parsedEntries.size, total)
+                    getString(R.string.archive_summary, name, displayEntries.size, total)
                 }
                 tvArchive.text = if (listing.hasEncryptedEntries) {
                     summary + "\n" + getString(R.string.encrypted_entries)
@@ -282,26 +300,33 @@ class MainActivity : Activity() {
         updateButtons()
 
         val totalBytes = listing.totalUncompressedBytes
-        val destination = SafDestination(applicationContext, tree) { cancelRequested.get() }
-        destination.progressListener = { bytes, currentPath ->
-            val now = SystemClock.uptimeMillis()
-            if (now - lastProgressPost >= PROGRESS_INTERVAL_MS) {
-                lastProgressPost = now
-                mainHandler.post {
-                    updateProgressUi(bytes, currentPath, totalBytes)
-                }
-            }
-        }
+        val fallbackName = rawOutputName
 
         executor.execute {
             var result = -1
             var error: Exception? = null
+            var destination: SafDestination? = null
             try {
+                val safDestination = SafDestination(
+                    applicationContext,
+                    tree,
+                    fallbackName
+                ) { cancelRequested.get() }
+                safDestination.progressListener = { bytes, currentPath ->
+                    val now = SystemClock.uptimeMillis()
+                    if (now - lastProgressPost >= PROGRESS_INTERVAL_MS) {
+                        lastProgressPost = now
+                        mainHandler.post {
+                            updateProgressUi(bytes, currentPath, totalBytes)
+                        }
+                    }
+                }
+                destination = safDestination
                 result = ArchiveReader.extract(
                     applicationContext,
                     archive,
                     passwordBytes,
-                    destination
+                    safDestination
                 )
             } catch (e: Exception) {
                 error = e
@@ -310,9 +335,9 @@ class MainActivity : Activity() {
             }
 
             if (result != 0 || error != null) {
-                runCatching { destination.rollback() }
+                destination?.let { runCatching { it.rollback() } }
             }
-            val summary = destination.summary()
+            val summary = destination?.summary() ?: ExtractionSummary(0, 0)
             val finalResult = result
             val finalError = error
             mainHandler.post {

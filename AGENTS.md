@@ -145,12 +145,16 @@ CI commands (run only in Actions):
 
 ```bash
 ./scripts/fetch-native.sh
-./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug
-./scripts/verify-apk.sh app/build/outputs/apk/debug/*.apk
+./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug assembleRelease
+./scripts/verify-apk.sh \
+  app/build/outputs/apk/debug/*.apk \
+  app/build/outputs/apk/release/*.apk
 ```
 
 `verify-apk.sh` must print no `uses-permission` lines and must find native
-libraries. Keep lint clean; do not add `lintOptions { abortOnError = false }`.
+libraries in both debug and release APKs. Keep lint clean; do not add
+`lintOptions { abortOnError = false }`. The unsigned release build exercises
+R8 and the JNI keep rules; keep it enabled in CI.
 
 ## 6. How to extend
 

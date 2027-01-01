@@ -16,6 +16,7 @@ import java.io.IOException
 class SafDestination(
     context: Context,
     private val treeUri: Uri,
+    private val rawOutputName: String?,
     private val cancelProbe: () -> Boolean
 ) : ExtractCallback {
 
@@ -75,10 +76,15 @@ class SafDestination(
 
     override fun openFile(pathHex: String, size: Long): Int {
         val raw = ArchiveLineParser.decodeHex(pathHex)
-        val normalized = raw?.let { PathSanitizer.sanitize(it) }
-        if (normalized == null) {
+        val normalizedRaw = raw?.let { PathSanitizer.sanitize(it) }
+        if (normalizedRaw == null) {
             skippedEntries++
             return -1
+        }
+        val normalized = if (normalizedRaw == "data" && rawOutputName != null) {
+            rawOutputName
+        } else {
+            normalizedRaw
         }
 
         val segments = normalized.split('/')
