@@ -18,6 +18,7 @@ import app.rarmob.extract.ArchiveEntry
 import app.rarmob.extract.ArchiveListing
 import app.rarmob.extract.ArchiveReader
 import app.rarmob.extract.ExtractionSummary
+import app.rarmob.extract.RawNameUtils
 import app.rarmob.extract.SafDestination
 import app.rarmob.ui.EntryAdapter
 import app.rarmob.util.FormatUtils
