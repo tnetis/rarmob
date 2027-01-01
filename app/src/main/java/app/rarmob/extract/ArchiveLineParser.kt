@@ -13,7 +13,7 @@ object ArchiveLineParser {
             val parts = line.split('|', limit = 4)
             if (parts.size != 4) continue
             val type = parts[0].toIntOrNull() ?: continue
-            val size = parts[1].toLongOrNull() ?: 0L
+            val size = parts[1].toLongOrNull() ?: continue
             val encrypted = parts[2] == "1"
             val path = decodeHex(parts[3]) ?: continue
             result.add(ArchiveEntry(type, if (size > 0L) size else 0L, encrypted, path))

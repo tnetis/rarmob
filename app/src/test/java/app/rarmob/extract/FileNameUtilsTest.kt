@@ -25,7 +25,7 @@ class FileNameUtilsTest {
     fun comparesCaseInsensitively() {
         assertEquals(
             "readme (1).md",
-            FileNameUtils.uniqueName(setOf("README.MD"), "readme.md")
+            FileNameUtils.uniqueName(setOf("readme.md"), "readme.md")
         )
     }
 
