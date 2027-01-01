@@ -2,7 +2,9 @@ package app.rarmob.extract
 
 import android.content.Context
 import android.net.Uri
+import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.provider.MediaStore
 import android.system.Os
 import android.system.OsConstants
 import app.rarmob.nativebridge.ExtractCallback
@@ -12,6 +14,7 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.io.InputStream
 
 object ArchiveReader {
     const val MAX_TOTAL_BYTES = 8L * 1024L * 1024L * 1024L
@@ -27,7 +30,17 @@ object ArchiveReader {
         }
     }
 
-    private fun openDescriptor(context: Context, uri: Uri): ParcelFileDescriptor {
+    private fun resolveAlternateUri(context: Context, uri: Uri): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        return try {
+            val mediaUri = MediaStore.getMediaUri(context, uri)
+            if (mediaUri != null && mediaUri != uri) mediaUri else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun openDescriptorDirect(context: Context, uri: Uri): ParcelFileDescriptor {
         if (uri.scheme == "file") {
             val path = uri.path ?: throw IOException("Cannot open archive")
             return ParcelFileDescriptor.open(
@@ -36,6 +49,28 @@ object ArchiveReader {
             )
         }
         return context.contentResolver.openFileDescriptor(uri, "r")
+            ?: throw IOException("Cannot open archive")
+    }
+
+    private fun openDescriptor(context: Context, uri: Uri): ParcelFileDescriptor {
+        return try {
+            openDescriptorDirect(context, uri)
+        } catch (first: Exception) {
+            val alternate = resolveAlternateUri(context, uri) ?: throw first
+            try {
+                openDescriptorDirect(context, alternate)
+            } catch (_: Exception) {
+                throw first
+            }
+        }
+    }
+
+    private fun openStream(context: Context, uri: Uri): InputStream {
+        if (uri.scheme == "file") {
+            val path = uri.path ?: throw IOException("Cannot open archive")
+            return FileInputStream(File(path))
+        }
+        return context.contentResolver.openInputStream(uri)
             ?: throw IOException("Cannot open archive")
     }
 
@@ -51,12 +86,11 @@ object ArchiveReader {
     private fun copyToCache(context: Context, uri: Uri, cause: Exception): PreparedArchive {
         val tempFile = File.createTempFile("rarmob-input-", ".tmp", context.cacheDir)
         try {
-            val input = if (uri.scheme == "file") {
-                val path = uri.path ?: throw IOException("Cannot open archive")
-                FileInputStream(File(path))
-            } else {
-                context.contentResolver.openInputStream(uri)
-                    ?: throw IOException("Cannot open archive")
+            val input = try {
+                openStream(context, uri)
+            } catch (first: Exception) {
+                val alternate = resolveAlternateUri(context, uri) ?: throw first
+                openStream(context, alternate)
             }
             input.use { stream ->
                 FileOutputStream(tempFile).use { output ->
