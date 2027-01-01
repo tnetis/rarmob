@@ -39,7 +39,9 @@ struct InputState {
 
 bool input_open(void* context) {
     auto* state = static_cast<InputState*>(context);
-    return state != nullptr && state->fd >= 0;
+    if (state == nullptr || state->fd < 0) return false;
+    (void) lseek(state->fd, 0, SEEK_SET);
+    return true;
 }
 
 void input_close(void* context) {

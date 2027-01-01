@@ -9,6 +9,7 @@ import app.rarmob.nativebridge.ExtractCallback
 import app.rarmob.nativebridge.NativeArchive
 import java.io.Closeable
 import java.io.File
+import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
 
@@ -47,8 +48,35 @@ object ArchiveReader {
         }
     }
 
+    private fun copyToCache(context: Context, uri: Uri, cause: Exception): PreparedArchive {
+        val tempFile = File.createTempFile("rarmob-input-", ".tmp", context.cacheDir)
+        try {
+            val input = if (uri.scheme == "file") {
+                val path = uri.path ?: throw IOException("Cannot open archive")
+                FileInputStream(File(path))
+            } else {
+                context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Cannot open archive")
+            }
+            input.use { stream ->
+                FileOutputStream(tempFile).use { output ->
+                    stream.copyTo(output)
+                }
+            }
+            val copy = ParcelFileDescriptor.open(tempFile, ParcelFileDescriptor.MODE_READ_ONLY)
+            return PreparedArchive(copy, tempFile)
+        } catch (e: Exception) {
+            runCatching { tempFile.delete() }
+            throw IOException(e.message ?: cause.message ?: "Cannot open archive", cause)
+        }
+    }
+
     private fun prepareArchive(context: Context, uri: Uri): PreparedArchive {
-        val descriptor = openDescriptor(context, uri)
+        val descriptor = try {
+            openDescriptor(context, uri)
+        } catch (e: Exception) {
+            return copyToCache(context, uri, e)
+        }
         if (isRegularFile(descriptor)) {
             return PreparedArchive(descriptor, null)
         }

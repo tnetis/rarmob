@@ -89,6 +89,8 @@ static struct archive *open_archive(JNIEnv *env, jint fd, jbyteArray password) {
         return NULL;
     }
 
+    (void) lseek(archive_fd, 0, SEEK_SET);
+
     struct archive *a = archive_read_new();
     if (a == NULL) {
         close(archive_fd);
