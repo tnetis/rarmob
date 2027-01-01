@@ -4,30 +4,37 @@ Rarmob is a small, private, offline archive extractor for Android. It has no
 network permission, no analytics, no ads and no storage permissions: archives
 and destination folders are chosen through Android's Storage Access Framework.
 
-The UI is English-only by design. The app is built in C/Kotlin with native
+The UI is English-only by design. The app is built in C/C++/Kotlin with native
 extraction engines and is compiled only in GitHub Actions; no local Android
 build is required.
 
 ## Status
 
-Phase 0 and Phase 1 are implemented:
+Phases 0, 1 and 2 are implemented:
 
-- Native extraction core (JNI) built from pinned libarchive source.
-- ZIP, TAR, GZ and TAR.GZ extraction (unencrypted archives).
-- Archive inspection and entry list preview.
-- Direct streaming to a SAF destination tree; no storage permissions.
-- Path sanitization, symlink/special-entry skipping, entry/size limits and
-  compression-ratio checks.
-- Minimal dark UI using framework Views (no Compose, no AndroidX).
-- Unit tests for path, filename and line-parsing logic.
-- GitHub Actions builds, tests, lints, verifies zero permissions and uploads
-  per-ABI/universal debug APKs.
+- **Native extraction core (JNI)** built from pinned, SHA-256 verified sources.
+- **Formats:** ZIP (including AES/ZipCrypto encryption), TAR, GZ, BZ2, XZ,
+  ZSTD, 7z (including encrypted headers/content) and RAR/RAR5 (including
+  encrypted headers, passwords and solid archives).
+- **Passwords:** optional password field; encrypted-header archives can be
+  reloaded after entering the password.
+- **Privacy:** zero Android permissions, no network code, no backup, no logs,
+  no temp files, password buffers wiped after use.
+- **Security:** path sanitization, symlink/hardlink/special-entry skipping,
+  entry/size limits, compression-ratio checks, streaming directly to SAF file
+  descriptors, best-effort rollback on cancel/error.
+- **Lightweight:** framework Views only, no Compose/AndroidX UI, R8 release
+  build, per-ABI APKs.
+- **CI:** GitHub Actions builds, tests, lints, verifies zero permissions in
+  debug and release APKs and uploads artifacts.
 
-Planned in later phases:
+Current limitations:
 
-- Phase 2: official UnRAR (RAR/RAR5, passwords, multi-volume), 7-Zip decoder
-  for encrypted 7z, BZ2/XZ/ZSTD, encrypted ZIP support.
-- Phase 3: release signing, release workflow and further hardening.
+- Multi-volume archives are not supported yet (single archive file at a time).
+- RAR dictionaries above 512 MiB are rejected to protect device memory.
+- File timestamps, permissions and symlinks are not restored (SAF limitation).
+- Extraction stops if the Android process is killed; there is no foreground
+  service.
 
 ## Build
 
@@ -35,23 +42,24 @@ Push to `main` or open a pull request. GitHub Actions runs:
 
 ```bash
 ./scripts/fetch-native.sh
-./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease
+./scripts/build-native-deps.sh
+./gradlew --no-daemon --stacktrace testDebugUnitTest lintDebug assembleDebug assembleRelease
 ./scripts/verify-apk.sh \
   app/build/outputs/apk/debug/*.apk \
   app/build/outputs/apk/release/*.apk
 ```
 
-Per-ABI debug APKs (`app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk`) and a
-universal debug APK are available as the `rarmob-debug-apks` workflow
+Per-ABI debug APKs (`app-arm64-v8a-debug.apk`, `app-armeabi-v7a-debug.apk`) and
+a universal debug APK are available as the `rarmob-debug-apks` workflow
 artifact. Unsigned release APKs are attached as
-`rarmob-release-unsigned-apks`. Do not try to compile locally; the project is
-intentionally verified through CI.
+`rarmob-release-unsigned-apks`.
 
 ## Layout
 
 - `app/` — Kotlin UI, SAF destination mapping, archive models and unit tests.
-- `native/` — JNI bridge, CMake configuration and pinned engine versions.
-- `scripts/` — source fetching and APK verification.
+- `native/` — JNI bridge and engine wrappers, CMake configuration, pinned
+  versions (`versions.json`) and git-ignored downloaded sources/build output.
+- `scripts/` — source fetching, native dependency building and APK verification.
 - `docs/` — privacy and security notes.
 - `AGENTS.md` — maintenance and continuation guide.
 

@@ -9,7 +9,8 @@ Rarmob is designed to process archives entirely on the device.
 - No accounts, analytics, advertising SDKs, crash reporters or remote logging
   are included. There is no WebView and no dynamic code loading.
 - Archive contents, entry names and passwords are not written to logs.
-  Passwords are held only transiently in memory and are wiped after use.
+  Passwords are held only transiently in memory (Kotlin byte/char arrays and
+  native buffers), passed to the extraction engine, and wiped after use.
 - No recent-files list or extraction history is persisted.
 - Android cloud backup and device transfer are disabled for the app
   (`allowBackup=false`, explicit data extraction rules).

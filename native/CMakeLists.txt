@@ -163,7 +163,8 @@ target_compile_options(rarmob PRIVATE
     -fstack-protector-strong
     -Wall
     -Wextra
-    "$<$<COMPILE_LANGUAGE:C>:-Werror>")
+    "$<$<COMPILE_LANGUAGE:C>:-Werror>"
+    "$<$<COMPILE_LANGUAGE:CXX>:-fno-rtti>")
 
 target_link_options(rarmob PRIVATE
     -Wl,--gc-sections
