@@ -3,7 +3,6 @@ package app.rarmob.extract
 import android.content.ContentResolver
 import android.content.Context
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import android.provider.DocumentsContract
 import app.rarmob.nativebridge.ExtractCallback
 import java.io.IOException
@@ -18,6 +17,9 @@ class SafDestination(
     private val treeUri: Uri,
     private val rawOutputName: String?,
     private val selectedPaths: Set<String>?,
+    private val options: ExtractionOptions,
+    private val rootSubfolder: String?,
+    private val askOverwrite: (String) -> Boolean,
     private val cancelProbe: () -> Boolean
 ) : ExtractCallback {
 
@@ -69,46 +71,70 @@ class SafDestination(
             // Only selected files are extracted; parent folders are created lazily.
             return false
         }
+        if (options.flattenPaths) {
+            return false
+        }
         val raw = ArchiveLineParser.decodeHex(pathHex)
-        val normalized = raw?.let { PathSanitizer.sanitize(it) }
-        if (normalized == null) {
+        val basePath = raw?.let { basePath(it) }
+        if (basePath == null) {
             skippedEntries++
             return false
         }
-        getDirectory(normalized.split('/'))
+        val effective = effectivePath(basePath)
+        getDirectory(effective.split('/'))
         return true
     }
 
     override fun openFile(pathHex: String, size: Long): Int {
         val raw = ArchiveLineParser.decodeHex(pathHex)
-        val normalizedRaw = raw?.let { PathSanitizer.sanitize(it) }
-        if (normalizedRaw == null) {
+        val basePath = raw?.let { basePath(it) }
+        if (basePath == null) {
             skippedEntries++
             return -1
         }
-        val normalized = if (normalizedRaw == "data" && rawOutputName != null) {
-            rawOutputName
-        } else {
-            normalizedRaw
-        }
         if (selectedPaths != null && selectedPaths.isNotEmpty() &&
-            normalized !in selectedPaths) {
+            basePath !in selectedPaths) {
             return -1
         }
 
+        val normalized = effectivePath(basePath)
         val segments = normalized.split('/')
         val fileName = segments.last()
+        if (fileName.isEmpty()) {
+            skippedEntries++
+            return -1
+        }
         val parent = getDirectory(segments.subList(0, segments.size - 1))
-        val uniqueName = FileNameUtils.uniqueName(parent.children.keys, fileName)
+        val lowerName = fileName.lowercase()
+        val existingId = parent.children[lowerName]
+        if (existingId != null) {
+            val overwrite = when (options.overwritePolicy) {
+                OverwritePolicy.SKIP -> false
+                OverwritePolicy.OVERWRITE -> true
+                OverwritePolicy.ASK -> askOverwrite(normalized)
+            }
+            if (!overwrite) {
+                skippedEntries++
+                return -1
+            }
+            val existingUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, existingId)
+            try {
+                DocumentsContract.deleteDocument(resolver, existingUri)
+            } catch (e: Exception) {
+                throw IOException("Cannot overwrite existing file", e)
+            }
+            parent.children.remove(lowerName)
+        }
+
         val uri = DocumentsContract.createDocument(
             resolver,
             parent.uri,
             MIME_TYPE_FILE,
-            uniqueName
+            fileName
         ) ?: throw IOException("Cannot create destination file")
 
         val documentId = DocumentsContract.getDocumentId(uri)
-        parent.children[uniqueName.lowercase()] = documentId
+        parent.children[lowerName] = documentId
         createdFiles.add(uri)
 
         val descriptor = resolver.openFileDescriptor(uri, "w")
@@ -126,6 +152,26 @@ class SafDestination(
 
     override fun onProgress(bytes: Long) {
         progressListener?.invoke(bytes, lastDisplayPath)
+    }
+
+    private fun basePath(raw: String): String? {
+        val sanitized = PathSanitizer.sanitize(raw) ?: return null
+        return if (sanitized == "data" && rawOutputName != null) {
+            rawOutputName
+        } else {
+            sanitized
+        }
+    }
+
+    private fun effectivePath(basePath: String): String {
+        var path = basePath
+        if (options.flattenPaths) {
+            path = path.substringAfterLast('/')
+        }
+        if (!rootSubfolder.isNullOrEmpty()) {
+            path = "$rootSubfolder/$path"
+        }
+        return path
     }
 
     private fun getDirectory(segments: List<String>): DirNode {

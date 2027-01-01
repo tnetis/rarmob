@@ -25,7 +25,10 @@ import app.rarmob.extract.ArchiveFormat
 import app.rarmob.extract.ArchiveInspection
 import app.rarmob.extract.ArchiveListing
 import app.rarmob.extract.ArchiveReader
+import app.rarmob.extract.ExtractionOptions
 import app.rarmob.extract.ExtractionSummary
+import app.rarmob.extract.OverwritePolicy
+import app.rarmob.extract.PathSanitizer
 import app.rarmob.extract.RawNameUtils
 import app.rarmob.extract.SafDestination
 import app.rarmob.ui.EntryAdapter
@@ -33,6 +36,7 @@ import app.rarmob.util.FormatUtils
 import app.rarmob.util.PasswordEncoding
 import app.rarmob.util.UriUtils
 import java.util.Locale
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
@@ -64,7 +68,8 @@ class MainActivity : Activity() {
     private var currentListing: ArchiveListing? = null
     private var rawOutputName: String? = null
     private var inspectUsedPassword = false
-    private var pendingExtractAfterDestination = false
+    private var currentOptions: ExtractionOptions? = null
+    @Volatile private var overwriteLatch: CountDownLatch? = null
     private var extracting = false
     private var lastProgressPost = 0L
 
@@ -97,19 +102,13 @@ class MainActivity : Activity() {
 
         btnBack.setOnClickListener { handleBack() }
         btnChooseDestination.setOnClickListener {
-            if (!extracting) {
-                pendingExtractAfterDestination = false
-                pickDestination()
-            }
+            if (!extracting) pickDestination()
         }
         btnExtract.setOnClickListener { onExtractClicked() }
         btnReload.setOnClickListener { if (!extracting) reloadOrRetry() }
         btnOverflow.setOnClickListener { showOverflow(it) }
         archiveHeader.setOnClickListener {
-            if (!extracting) {
-                pendingExtractAfterDestination = false
-                pickDestination()
-            }
+            if (!extracting) pickDestination()
         }
 
         savedInstanceState?.getString(STATE_DESTINATION)?.let {
@@ -143,6 +142,7 @@ class MainActivity : Activity() {
 
     override fun onDestroy() {
         if (extracting) cancelRequested.set(true)
+        overwriteLatch?.countDown()
         mainHandler.removeCallbacksAndMessages(null)
         executor.shutdown()
         super.onDestroy()
@@ -164,12 +164,11 @@ class MainActivity : Activity() {
     @Deprecated("Uses the platform activity result API to keep the app AndroidX-free.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != REQUEST_DESTINATION) return
-        if (resultCode != RESULT_OK) {
-            pendingExtractAfterDestination = false
-            return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            REQUEST_DESTINATION -> handleDestinationPicked(data)
+            REQUEST_OPTIONS -> handleOptionsResult(data)
         }
-        handleDestinationPicked(data)
     }
 
     private fun pickDestination() {
@@ -195,10 +194,6 @@ class MainActivity : Activity() {
         treeUri = uri
         updateDestinationLabel()
         updateButtons()
-        if (pendingExtractAfterDestination) {
-            pendingExtractAfterDestination = false
-            onExtractClicked()
-        }
     }
 
     private fun updateDestinationLabel() {
@@ -393,11 +388,35 @@ class MainActivity : Activity() {
             tvBottom.text = getString(R.string.nothing_to_extract)
             return
         }
-        if (treeUri == null) {
-            pendingExtractAfterDestination = true
-            pickDestination()
-            return
+        val intent = Intent(this, ExtractionOptionsActivity::class.java).apply {
+            treeUri?.let { putExtra(ExtractionOptionsActivity.EXTRA_TREE_URI, it.toString()) }
+            currentOptions?.let { options ->
+                putExtra(ExtractionOptionsActivity.EXTRA_POLICY, options.overwritePolicy.name)
+                putExtra(ExtractionOptionsActivity.EXTRA_FLATTEN, options.flattenPaths)
+                putExtra(ExtractionOptionsActivity.EXTRA_SUBFOLDER, options.extractToSubfolder)
+                putExtra(ExtractionOptionsActivity.EXTRA_SHOW_RESULT, options.showSummary)
+            }
         }
+        startActivityForResult(intent, REQUEST_OPTIONS)
+    }
+
+    private fun handleOptionsResult(data: Intent?) {
+        val uriString = data?.getStringExtra(ExtractionOptionsActivity.EXTRA_TREE_URI) ?: return
+        treeUri = Uri.parse(uriString)
+        currentOptions = ExtractionOptions(
+            overwritePolicy = OverwritePolicy.fromName(
+                data.getStringExtra(ExtractionOptionsActivity.EXTRA_POLICY)
+            ),
+            flattenPaths = data.getBooleanExtra(ExtractionOptionsActivity.EXTRA_FLATTEN, false),
+            extractToSubfolder = data.getBooleanExtra(
+                ExtractionOptionsActivity.EXTRA_SUBFOLDER,
+                false
+            ),
+            showSummary = data.getBooleanExtra(ExtractionOptionsActivity.EXTRA_SHOW_RESULT, true)
+        )
+        updateDestinationLabel()
+        updateButtons()
+        val listing = currentListing ?: return
         if (listing.hasEncryptedEntries || inspectUsedPassword) {
             showPasswordDialog(R.string.password_required, R.string.extract) { bytes ->
                 startExtraction(bytes)
@@ -405,6 +424,43 @@ class MainActivity : Activity() {
         } else {
             startExtraction(null)
         }
+    }
+
+    private fun askOverwrite(displayPath: String): Boolean {
+        val latch = CountDownLatch(1)
+        val overwrite = AtomicBoolean(false)
+        overwriteLatch = latch
+        mainHandler.post {
+            if (isFinishing || isDestroyed) {
+                latch.countDown()
+                return@post
+            }
+            AlertDialog.Builder(this)
+                .setTitle(R.string.overwrite_title)
+                .setMessage(getString(R.string.overwrite_message, displayPath))
+                .setCancelable(false)
+                .setPositiveButton(R.string.overwrite) { _, _ ->
+                    overwrite.set(true)
+                    latch.countDown()
+                }
+                .setNegativeButton(R.string.skip) { _, _ -> latch.countDown() }
+                .show()
+        }
+        return try {
+            latch.await()
+            overwrite.get()
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        } finally {
+            overwriteLatch = null
+        }
+    }
+
+    private fun subfolderNameForArchive(): String {
+        val rawName = archiveName ?: "archive"
+        val base = rawName.substringBeforeLast('.', rawName)
+        return PathSanitizer.sanitize(base) ?: "Extracted"
     }
 
     private fun startExtraction(passwordBytes: ByteArray?) {
@@ -424,6 +480,8 @@ class MainActivity : Activity() {
         val totalBytes = listing.totalUncompressedBytes
         val fallbackName = rawOutputName
         val selection = adapter.selectedPaths()
+        val options = currentOptions ?: ExtractionOptions()
+        val subfolder = if (options.extractToSubfolder) subfolderNameForArchive() else null
 
         executor.execute {
             var result = -1
@@ -434,7 +492,10 @@ class MainActivity : Activity() {
                     applicationContext,
                     tree,
                     fallbackName,
-                    if (selection.isEmpty()) null else selection
+                    if (selection.isEmpty()) null else selection,
+                    options,
+                    subfolder,
+                    { path -> askOverwrite(path) }
                 ) { cancelRequested.get() }
                 safDestination.progressListener = { bytes, currentPath ->
                     val now = SystemClock.uptimeMillis()
@@ -493,7 +554,6 @@ class MainActivity : Activity() {
         cancelRequested.set(false)
         progress.visibility = View.GONE
         updateButtons()
-        updateBottomBar()
         val message = when {
             error != null -> getString(
                 R.string.extraction_failed,
@@ -506,11 +566,16 @@ class MainActivity : Activity() {
                 summary.skippedEntries
             )
         }
-        AlertDialog.Builder(this)
-            .setTitle(R.string.extract_screen_title)
-            .setMessage(message)
-            .setPositiveButton(android.R.string.ok, null)
-            .show()
+        if (currentOptions?.showSummary == false) {
+            tvBottom.text = message
+        } else {
+            updateBottomBar()
+            AlertDialog.Builder(this)
+                .setTitle(R.string.extract_screen_title)
+                .setMessage(message)
+                .setPositiveButton(android.R.string.ok, null)
+                .show()
+        }
     }
 
     private fun requestCancel() {
@@ -570,6 +635,7 @@ class MainActivity : Activity() {
     companion object {
         const val EXTRA_ARCHIVE_URI = "archive_uri"
         private const val REQUEST_DESTINATION = 1002
+        private const val REQUEST_OPTIONS = 1003
         private const val MENU_CANCEL = 1
         private const val MENU_PASSWORD = 2
         private const val MENU_RELOAD = 3
